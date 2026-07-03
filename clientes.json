@@ -1,0 +1,10 @@
+{
+  "senha-hmax-123": {
+    "hotel_id": "hotel_hmax_01",
+    "ativo": true
+  },
+  "senha-desb-999": {
+    "hotel_id": "hotel_desb_02",
+    "ativo": false
+  }
+}

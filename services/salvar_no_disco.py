@@ -1,9 +1,9 @@
 import json
 import os
-from services.logger_config import setup_logger
 from datetime import datetime, timezone
-from pathlib import Path
+
 from services.env_config import Config
+from services.logger_config import setup_logger
 
 logger = setup_logger("pipeline.services.salvar_no_disco")
 
@@ -15,48 +15,50 @@ def salvar_no_disco(
     hotel_id: str = "desconhecido"
 ) -> dict:
     """
-    Salva payload bruto e metadados no disco local utilizando Particionamento Hive.
-    O caminho gerado será otimizado para leitura de Data Lakes.
+    Salva o evento diretamente no Disco Local (Simulando a Camada Bronze).
+    Cria um arquivo único (.json) por evento (Stateless / Landing Zone).
     """
-    # 1. Definir a granularidade de tempo (UTC para evitar problemas de fuso)
     hoje = datetime.now(timezone.utc)
     ano = hoje.strftime("%Y")
     mes = hoje.strftime("%m")
     dia = hoje.strftime("%d")
 
-    # 2. Construir o construtor de caminho (Path Builder)
-    # Ex: /seu/diretorio/data/bronze/evento=checkout/hotel_id=123/ano=2026/mes=06/dia=29
+    # 1. Construtor de caminho (Isolamento Físico: hotel_id > evento)
     pasta_base = Config.BASE_DIR / Config.GCS_PATH_BRONZE_RAW.strip("/")
-    
     pasta_particionada = (
-        pasta_base / 
-        f"evento={evento}" / 
+        pasta_base /  
         f"hotel_id={hotel_id}" / 
+        f"evento={evento}" /
         f"ano={ano}" / 
         f"mes={mes}" / 
         f"dia={dia}"
     )
 
-    # 3. Criar a estrutura de diretórios fisicamente no disco
-    # exist_ok=True garante que não dê erro se a pasta de hoje já existir
+    # Cria as pastas se não existirem
     os.makedirs(pasta_particionada, exist_ok=True)
 
-    # 4. Definir os caminhos finais dos arquivos
-    payload_path = pasta_particionada / f"{request_id}.json"
-    metadata_path = pasta_particionada / f"{request_id}.metadata.json"
+    # 2. Caminho do arquivo exato usando o Request ID
+    arquivo_path = pasta_particionada / f"{request_id}.json"
 
-    # 5. Escrever os arquivos no disco
-    # O raw_body já vem em bytes do FastAPI, então usamos "wb" (write binary)
-    with open(payload_path, "wb") as f_payload:
-        f_payload.write(raw_body)
+    # 3. Faz o parse seguro do body
+    try:
+        payload_dict = json.loads(raw_body)
+    except json.JSONDecodeError:
+        payload_dict = {"raw_bytes": raw_body.decode("utf-8", errors="ignore")}
 
-    # O metadata é um dict, então usamos json.dump
-    with open(metadata_path, "w", encoding="utf-8") as f_meta:
-        json.dump(metadata, f_meta, ensure_ascii=False, indent=2)
-
-    logger.info(f"Salvo localmente com particionamento: {payload_path}")
+    # 4. Une os dados
+    registro_unificado = {
+        "metadata": metadata,
+        "payload": payload_dict
+    }
+    
+    # 5. Salva o arquivo único no disco
+    with open(arquivo_path, "w", encoding="utf-8") as f:
+        json.dump(registro_unificado, f, ensure_ascii=False)
+            
+    logger.debug(f"[Hotel: {hotel_id}] Evento salvo no Disco: {arquivo_path}")
 
     return {
-        "payload_path": str(payload_path),
-        "metadata_path": str(metadata_path),
+        "status": "saved_to_disk",
+        "path": str(arquivo_path)
     }

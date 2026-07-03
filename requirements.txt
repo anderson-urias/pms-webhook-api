@@ -1,4 +1,16 @@
-fastapi>=0.111.0
-uvicorn[standard]>=0.29.0
-python-dotenv>=1.0.0
-google-cloud-storage>=2.16.0
+# --- Framework da API ---
+fastapi
+uvicorn
+
+# --- Variaveis de Ambiente ---
+python-dotenv
+
+# --- Google Cloud ---
+google-cloud-storage
+
+# --- Rate Limiting e Segurança ---
+slowapi
+
+# --- Teste ---
+pytest
+httpx2
