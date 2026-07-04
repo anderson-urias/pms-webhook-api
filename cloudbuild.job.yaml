@@ -56,7 +56,7 @@ substitutions:
   _REGION: southamerica-east1
   _REPO_NAME: repositorio-docker-api-br
   _JOB_IMAGE_NAME: pipeline-etl
-  _JOB_NAME: pipeline-etl-br
+  _JOB_NAME: agrupador-arquivos-noturno-br
   _GCS_BUCKET_NAME_BRONZE: predicta-api-datalake
   _GCS_PATH_BRONZE_RAW: data/bronze
 
