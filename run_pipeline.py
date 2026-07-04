@@ -12,17 +12,17 @@ from services.logger_config import setup_logger
 logger = setup_logger("pipeline.jobs.agrupamento")
 
 def agrupar_arquivos_locais():
-    """Simula o agrupamento no disco local (DEV)."""
-    logger.info("[DEV] Iniciando agrupamento no Disco Local...")
+    """Agrupa arquivos locais .json em lotes .jsonl por particao."""
+    logger.info("local_batch_started", extra={"status_code": 200})
     pasta_base = Config.BASE_DIR / Config.GCS_PATH_BRONZE_RAW.strip("/")
     
     if not pasta_base.exists():
-        logger.warning(f"A pasta base {pasta_base} não existe.")
+        logger.warning("local_batch_base_path_missing")
         return
 
     arquivos_json = list(pasta_base.rglob("*.json"))
     if not arquivos_json:
-        logger.info("Nenhum arquivo .json pendente.")
+        logger.info("local_batch_no_pending_files", extra={"status_code": 200})
         return
 
     particoes = defaultdict(list)
@@ -42,37 +42,38 @@ def agrupar_arquivos_locais():
                         linha = json.dumps(json.load(f_in), ensure_ascii=False) + "\n"
                         arquivo_saida.write(linha)
 
-            # Limpeza
             for arquivo_pequeno in arquivos:
                 arquivo_pequeno.unlink()
                 
             total_agrupados += len(arquivos)
-            logger.info(f"Lote salvo: {nome_arquivo_lote.name} ({len(arquivos)} arquivos)")
-        except Exception as e:
-            logger.error(f"Falha na pasta {pasta}: {e}")
+            logger.info("local_partition_batched", extra={"status_code": 200})
+        except Exception as exc:
+            logger.exception(
+                "local_partition_batch_failed",
+                extra={"status_code": 500, "error_type": type(exc).__name__},
+            )
 
-    logger.info(f"[DEV] Job finalizado! Total agrupado: {total_agrupados}")
+    logger.info(
+        f"local_batch_finished total_grouped_files={total_agrupados}",
+        extra={"status_code": 200},
+    )
 
 
 def agrupar_arquivos_gcs():
-    """Realiza o agrupamento oficial no Google Cloud Storage (PROD)."""
-    logger.info("[PROD] Iniciando agrupamento no Google Cloud Storage...")
+    """Agrupa arquivos .json em GCS em lotes .jsonl por particao."""
+    logger.info("gcs_batch_started", extra={"status_code": 200})
     client = storage.Client(project=Config.PROJECT_ID)
     bucket = client.bucket(Config.GCS_BUCKET_NAME_BRONZE)
-    
-    # 1. Lista TODOS os arquivos .json no bucket usando o prefixo da camada Bronze
+
     blobs = list(bucket.list_blobs(prefix=Config.GCS_PATH_BRONZE_RAW))
     blobs_json = [b for b in blobs if b.name.endswith('.json')]
     
     if not blobs_json:
-        logger.info("Nenhum arquivo .json pendente no GCS.")
+        logger.info("gcs_batch_no_pending_files", extra={"status_code": 200})
         return
 
-    # 2. Agrupa pelo prefixo (pasta virtual do GCS)
-    # Ex: data/bronze/hotel_id=123/evento=checkout/ano=2026/mes=07/dia=03/
     particoes = defaultdict(list)
     for blob in blobs_json:
-        # Pega todo o caminho, removendo apenas o nome do arquivo final
         prefixo_pasta = blob.name.rsplit('/', 1)[0] + '/'
         particoes[prefixo_pasta].append(blob)
 
@@ -85,30 +86,32 @@ def agrupar_arquivos_gcs():
         lote_em_memoria = ""
         
         try:
-            # 3. Baixa e concatena os arquivos pequenos
             for blob in blobs_da_pasta:
                 conteudo = blob.download_as_string().decode('utf-8')
                 lote_em_memoria += json.dumps(json.loads(conteudo), ensure_ascii=False) + "\n"
-            
-            # 4. Salva o arquivo grandão no GCS
+
             blob_lote = bucket.blob(nome_lote_gcs)
             blob_lote.upload_from_string(lote_em_memoria, content_type="application/jsonl")
-            
-            # 5. O momento da "Limpeza": Apaga os originais
+
             for blob in blobs_da_pasta:
                 blob.delete()
                 
             total_agrupados += len(blobs_da_pasta)
-            logger.info(f"Lote salvo no GCS: {nome_lote_gcs} ({len(blobs_da_pasta)} arquivos)")
-            
-        except Exception as e:
-            logger.error(f"Falha ao processar prefixo {prefixo_pasta}: {e}")
+            logger.info("gcs_partition_batched", extra={"status_code": 200})
 
-    logger.info(f"[PROD] Job finalizado! Total agrupado no GCS: {total_agrupados}")
+        except Exception as exc:
+            logger.exception(
+                "gcs_partition_batch_failed",
+                extra={"status_code": 500, "error_type": type(exc).__name__},
+            )
+
+    logger.info(
+        f"gcs_batch_finished total_grouped_files={total_agrupados}",
+        extra={"status_code": 200},
+    )
 
 
 if __name__ == "__main__":
-    # O Padrão Adapter em Ação: A Inteligência do Ambiente
     if Config.AMBIENTE == "DEV":
         agrupar_arquivos_locais()
     else:
