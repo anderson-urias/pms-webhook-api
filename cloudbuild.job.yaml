@@ -1,0 +1,64 @@
+steps:
+  - name: 'python:3.10-slim'
+    id: '1. Executar Testes Automatizados (Pytest)'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        pip install -r requirements.txt
+        pytest tests/ -v
+
+  - name: 'gcr.io/cloud-builders/docker'
+    id: '2. Construir Imagem Docker do Job'
+    args: [
+      'build',
+      '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_JOB_IMAGE_NAME}:$SHORT_SHA',
+      '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_JOB_IMAGE_NAME}:latest',
+      '.'
+    ]
+
+  - name: 'gcr.io/cloud-builders/docker'
+    id: '3. Enviar Imagem do Job para o Artifact Registry'
+    args: [
+      'push',
+      '--all-tags',
+      '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_JOB_IMAGE_NAME}'
+    ]
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: '4. Criar ou Atualizar Cloud Run Job Noturno'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        gcloud run jobs describe ${_JOB_NAME} --region ${_REGION} >/dev/null 2>&1 && \
+        gcloud run jobs update ${_JOB_NAME} \
+          --image ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_JOB_IMAGE_NAME}:$SHORT_SHA \
+          --region ${_REGION} \
+          --command python \
+          --args run_pipeline.py \
+          --set-env-vars AMBIENTE=PROD,GCP_PROJECT_ID=$PROJECT_ID,GCS_BUCKET_NAME_BRONZE=${_GCS_BUCKET_NAME_BRONZE},GCS_PATH_BRONZE_RAW=${_GCS_PATH_BRONZE_RAW},LOG_LEVEL=INFO,LOG_FORMAT=json || \
+        gcloud run jobs create ${_JOB_NAME} \
+          --image ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_JOB_IMAGE_NAME}:$SHORT_SHA \
+          --region ${_REGION} \
+          --command python \
+          --args run_pipeline.py \
+          --tasks 1 \
+          --max-retries 0 \
+          --memory 1Gi \
+          --set-env-vars AMBIENTE=PROD,GCP_PROJECT_ID=$PROJECT_ID,GCS_BUCKET_NAME_BRONZE=${_GCS_BUCKET_NAME_BRONZE},GCS_PATH_BRONZE_RAW=${_GCS_PATH_BRONZE_RAW},LOG_LEVEL=INFO,LOG_FORMAT=json
+
+images:
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_JOB_IMAGE_NAME}:$SHORT_SHA'
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO_NAME}/${_JOB_IMAGE_NAME}:latest'
+
+substitutions:
+  _REGION: southamerica-east1
+  _REPO_NAME: repositorio-docker-api-br
+  _JOB_IMAGE_NAME: pipeline-etl
+  _JOB_NAME: pipeline-etl-br
+  _GCS_BUCKET_NAME_BRONZE: predicta-api-datalake
+  _GCS_PATH_BRONZE_RAW: data/bronze
+
+options:
+  logging: CLOUD_LOGGING_ONLY
