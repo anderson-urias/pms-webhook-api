@@ -1,5 +1,5 @@
 # 1. Imagem Base: Usamos uma versão leve do Python
-FROM python:3.10-slim
+FROM python:3.14-slim
 
 # 2. Variáveis de Ambiente para o Python não gerar arquivos .pyc e logs aparecerem na hora
 ENV PYTHONDONTWRITEBYTECODE=1
